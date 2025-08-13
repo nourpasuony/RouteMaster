@@ -1,0 +1,37 @@
+# ASSUMPTIONS
+
+- orderId normalization:
+  - Trim whitespace, uppercase, strip non-alphanumerics at the ends.
+  - If the pattern is letters followed by digits (with any separators), insert one dash: `([A-Z]+)[-_ .]*([0-9]+)` -> `AAA-999`.
+  - Letters-only IDs (e.g., `A`, `B`) remain unchanged.
+- Zone normalization:
+  - `zones.csv` is the canonical source. Mapping is case/typo tolerant via a normalized token index (lowercased, punctuation stripped).
+  - `zoneHint` is split on `-` and `,` into tokens; each token is mapped independently and joined with ` - `.
+  - If a token is not in `zones.csv`, its trimmed original is preserved and a warning may be emitted.
+- Data coercions:
+  - `paymentType` -> `COD` or `Prepaid` (case-insensitive).
+  - `productType` -> lowercase string (e.g., `fragile`, `standard`).
+  - `weight` -> number (unparseable -> 0) to avoid dropping orders; a warning is logged.
+  - `deadline` -> local time; parses both `YYYY-MM-DD HH:MM` and `YYYY/MM/DD HH:MM` into a canonical `YYYY-MM-DD HH:MM`.
+- Dedupe heuristic:
+  - Duplicates keyed by normalized `orderId`.
+  - Merge by preferring non-empty fields.
+  - For deadlines, keep the earliest.
+  - For addresses, compute a simple normalized Levenshtein similarity; if < 0.85, keep the earliest address and add a warning indicating the conflict.
+- Planning:
+  - An order is eligible for a courier if:
+    - Courier covers either the order `city` or any `zoneHint` token (canonicalized via `zones.csv`).
+    - For `paymentType=COD`, courier must `acceptsCOD`.
+    - Order `productType` must not appear in courier `exclusions`.
+  - Orders are processed by earliest deadline then `orderId`.
+  - Courier selection tie-breakers: lower `priority` (1 beats 2), then lowest current assigned total weight, then lexicographical `courierId`.
+  - Capacity: By default in this repo, capacity is used as a tie-breaker signal (via current load) but is not strictly enforced to align with the provided examples. To hard-enforce, set `enforceCapacity=true` in `Planner` (see README).
+- Reconciliation:
+  - `missing` considers planned orders with zero scans in the log.
+  - `unexpected` includes log orders not present in `clean_orders.json` after normalization.
+  - `duplicate` is any order with >1 scan entries.
+  - `late` compares the earliest scan time to the order’s deadline.
+  - `misassigned` if any scan’s `courierId` differs from the planned one.
+  - `overloadedCouriers` sums weights of known orders by the first scan per order and compares to courier capacity.
+- Sorting:
+  - All lists and IDs are sorted alphabetically in outputs for determinism.

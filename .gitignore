@@ -1,0 +1,6 @@
+.DS_Store
+node_modules/
+clean_orders.json
+plan.json
+reconciliation.json
+clean_warnings.log
